@@ -1,0 +1,42 @@
+name: Publish MenyooLink UI v1.1.0
+on:
+  push:
+    tags: ['v1.1.0']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: cpp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Windows x64
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /Fe:MenyooLinkUI.exe MenyooLink.cpp /link /SUBSYSTEM:WINDOWS
+      - name: Test and package
+        shell: pwsh
+        run: |
+          $p = Start-Process .\MenyooLinkUI.exe -ArgumentList '--test' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Self-test failed $($p.ExitCode)" }
+          $zip = 'MenyooLink-UI-v1.1.0-Windows-x64.zip'
+          Compress-Archive -LiteralPath 'MenyooLinkUI.exe','使用说明.txt' -DestinationPath $zip
+          Expand-Archive -LiteralPath $zip -DestinationPath verify
+          if ((Get-FileHash verify/MenyooLinkUI.exe).Hash -ne (Get-FileHash MenyooLinkUI.exe).Hash) { throw 'Package mismatch' }
+          $hash = (Get-FileHash $zip).Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content SHA256SUMS.txt -Encoding ascii
+          Write-Output "ZIP SHA256 $hash"
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.1.0 MenyooLink-UI-v1.1.0-Windows-x64.zip SHA256SUMS.txt --verify-tag --title "MenyooLink v1.1.0 · C++ 图形版" --notes-file RELEASE.md
+
