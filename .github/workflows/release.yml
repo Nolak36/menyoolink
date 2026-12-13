@@ -1,0 +1,33 @@
+name: Publish MenyooLink v1.0.0
+on:
+  push:
+    tags: ['v1.0.0']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile, test and package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /optimize+ /out:MenyooLink.exe Link.cs
+          if ($LASTEXITCODE) { throw 'Compilation failed' }
+          .\MenyooLink.exe test
+          if ($LASTEXITCODE) { throw 'UDP loopback failed' }
+          $zip = 'MenyooLink-v1.0.0-Windows.zip'
+          Compress-Archive -LiteralPath 'MenyooLink.exe','使用说明.txt','README.md','Link.cs' -DestinationPath $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zip" | Set-Content SHA256SUMS.txt -Encoding ascii
+      - name: Publish Windows portable release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0.0 MenyooLink-v1.0.0-Windows.zip SHA256SUMS.txt --verify-tag --title "MenyooLink v1.0.0 · Windows 便携版" --notes-file RELEASE.md
+          if ($LASTEXITCODE) { throw 'Release failed' }
